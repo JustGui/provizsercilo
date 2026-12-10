@@ -111,9 +111,12 @@ struct FetchError {
 }
 
 /// Staan offers markdown or text; html is the raw page (`include_raw_html`).
+/// "text" is served as markdown, like you-com: Staan's text puts an HTML page on one
+/// line (no paragraphs, tables flattened, "1er" split into "1 er"), while its markdown
+/// keeps paragraphs, headings and tables without link noise. PDFs are text either way;
+/// `content_format` states what came back.
 fn resolve_format(hint: &str) -> (&'static str, bool) {
     match hint {
-        "text" => ("text", false),
         "html" => ("markdown", true),
         _ => ("markdown", false),
     }
@@ -267,6 +270,13 @@ mod tests {
         assert_eq!(failed["https://d.fr/y"], "staan: blocked (origin 403)");
         assert_eq!(failed["https://e.fr/z"], "staan: timeout");
         assert_eq!(failed["https://f.fr/never"], "no content returned");
+    }
+
+    #[test]
+    fn text_is_asked_as_markdown() {
+        assert_eq!(resolve_format("text"), ("markdown", false));
+        assert_eq!(resolve_format("markdown"), ("markdown", false));
+        assert_eq!(resolve_format("html"), ("markdown", true));
     }
 
     #[test]
