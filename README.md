@@ -25,7 +25,7 @@ Self-hosted Rust HTTP service that acts as a smart search-engine router. Callers
 | `serper` | API key | |
 | `exa` | API key | |
 | `staan` | API key | Supports `full_content` + `extra_snippets` enrichment |
-| `staan-fetch` | API key | `/contents` only (Staan Fetch, EUR 0.50/1k pages returned, PDF/DOCX, no JavaScript). `STAAN_FETCH_KEY_1`: a key with Fetch access, never a search candidate. Spaced to `STAAN_FETCH_QPS` (default 2); parked keys are probed by fetching `PROBE_URL` |
+| `staan-fetch` | API key | `/contents` only (Staan Fetch, EUR 0.50/1k pages returned, PDF/DOCX, no JavaScript). `STAAN_FETCH_KEY_1`: a key with Fetch access (may be the same secret as `STAAN_KEY_1`), never a search candidate. Spaced to `STAAN_FETCH_QPS` (default 2); parked keys are probed by fetching `PROBE_URL` |
 | `decodo` | API key | Basic-auth token |
 | `you-com` | API key | Supports `full_content` enrichment; also in the `/contents` extractor pool |
 | `parallel` | API key | Also in the `/contents` extractor pool |

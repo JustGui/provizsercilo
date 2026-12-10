@@ -148,8 +148,9 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
         },
     ),
     (
-        // Staan Fetch (page extraction). Fetch is granted per key by Staan, so it
-        // has its own key, apart from the search keys (STAAN_KEY_n).
+        // Staan Fetch (page extraction). Its own key row, apart from the search keys
+        // (STAAN_KEY_n), so a Fetch failure never parks a search key. The secret may
+        // be the same as STAAN_KEY_1 when that key has Fetch access.
         "staan-fetch",
         ProviderDef {
             name: "Staan Fetch",

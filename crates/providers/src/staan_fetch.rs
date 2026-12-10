@@ -11,8 +11,13 @@ use crate::{
 
 /// Staan Fetch (`POST /v1/fetch`, docs.staan.ai/docs/fetch): URL -> markdown/text,
 /// PDF and DOCX included. Content extraction only, so it is a separate provider
-/// (`staan-fetch`) with its own key: Staan grants Fetch per key, and the search keys
-/// (`staan`, per-tenant keys) answer 403 here, which would park them for search too.
+/// (`staan-fetch`) with its own key row (it may hold the same secret as `STAAN_KEY_1`):
+/// a Fetch failure then never parks a search key, and per-tenant keys, which can only
+/// search, are never tried here.
+///
+/// `max_age` is left unset: Staan serves its cached copy whatever its age, else fetches
+/// live. With `max_age`, a site that refuses live fetches (Legifrance: 403) returns
+/// nothing instead of the older copy, and this pool only sees pages we failed to read.
 ///
 /// Billed per URL returned in `results` (EUR 0.50 / 1k); URLs in `errors` are free.
 /// Pages that need JavaScript or a login come back as `unsupported`/`blocked` and fall
