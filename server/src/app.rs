@@ -126,6 +126,11 @@ pub fn build_content_providers() -> HashMap<String, Arc<dyn ContentProvider>> {
         "deepseek".to_string(),
         Arc::new(providers::deepseek::DeepSeekProvider::default()),
     );
+    // Extraction only: its own key (STAAN_FETCH_KEY_n), never a search candidate.
+    map.insert(
+        "staan-fetch".to_string(),
+        Arc::new(providers::staan_fetch::StaanFetchProvider::default()),
+    );
     map
 }
 
@@ -203,12 +208,15 @@ pub async fn build_app(config: Config) -> anyhow::Result<(Router, AppState)> {
         Arc::clone(&stats),
     ));
 
-    let probes = Arc::new(crate::probes::ProbeRunner::new(
-        Arc::clone(&executor),
-        catalog.clone(),
-        rate_limit.clone(),
-        Arc::clone(&config),
-    ));
+    let probes = Arc::new(
+        crate::probes::ProbeRunner::new(
+            Arc::clone(&executor),
+            catalog.clone(),
+            rate_limit.clone(),
+            Arc::clone(&config),
+        )
+        .with_content(Arc::clone(&content_executor)),
+    );
 
     let state = AppState {
         probes: Arc::clone(&probes),

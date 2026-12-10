@@ -148,6 +148,17 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
         },
     ),
     (
+        // Staan Fetch (page extraction). Fetch is granted per key by Staan, so it
+        // has its own key, apart from the search keys (STAAN_KEY_n).
+        "staan-fetch",
+        ProviderDef {
+            name: "Staan Fetch",
+            priority: 19,
+            key_prefix: "STAAN_FETCH_KEY",
+            no_cache: false,
+        },
+    ),
+    (
         "decodo",
         ProviderDef {
             name: "Decodo Fast Search",

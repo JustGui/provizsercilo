@@ -83,6 +83,44 @@ impl ContentExecutor {
         }
     }
 
+    /// One minimal extraction of `url` to bring a parked content-only key back.
+    /// Bypasses cache, stats and fallback; the page body is discarded.
+    pub async fn probe_key(
+        &self,
+        key_id: &str,
+        url: &str,
+        timeout_ms: u64,
+    ) -> Result<(), ProviderError> {
+        let catalog = self.catalog.read().await;
+        let candidate = catalog
+            .all_key_candidates()
+            .into_iter()
+            .find(|c| c.api_key.id == key_id)
+            .ok_or(ProviderError::Blocked)?;
+        drop(catalog);
+        let provider = self
+            .providers
+            .get(&candidate.provider.slug)
+            .ok_or_else(|| ProviderError::Parse("probe: no content adapter".into()))?;
+        let api_key = resolve_key(&candidate.api_key.key_ref, &self.secrets_dir)
+            .map_err(|_| ProviderError::Blocked)?;
+        let urls = [url.to_string()];
+        self.usage.reserve(key_id);
+        let result = tokio::time::timeout(
+            Duration::from_millis(timeout_ms),
+            provider.fetch(ContentQuery {
+                urls: &urls,
+                format: "text",
+                objective: None,
+                api_key: &api_key,
+            }),
+        )
+        .await;
+        self.usage.complete(key_id);
+        // A per-URL miss still proves the key is accepted.
+        result.map_err(|_| ProviderError::Timeout)?.map(|_| ())
+    }
+
     pub async fn fetch(
         &self,
         params: ContentParams,
@@ -578,5 +616,46 @@ mod tests {
         assert_eq!(res.docs[0].source, "prov-d");
         assert!(res.fallback_chain.contains("prov-c:rpm"));
         assert!(res.fallback_chain.contains("prov-d:ok"));
+    }
+
+    #[tokio::test]
+    async fn probe_accepts_a_per_url_miss_and_reports_a_hard_error() {
+        std::env::set_var("CE_PROBE_OK", "x");
+        std::env::set_var("CE_PROBE_BAD", "y");
+        let storage =
+            storage_with(&[("prov-ok", "CE_PROBE_OK"), ("prov-bad", "CE_PROBE_BAD")]).await;
+        let catalog = CatalogStore::new(storage.clone()).await.unwrap();
+        let mut map: HashMap<String, Arc<dyn ContentProvider>> = HashMap::new();
+        map.insert(
+            "prov-ok".into(),
+            Arc::new(FakeProvider {
+                slug: "prov-ok",
+                can: vec![],
+                hard_err: None,
+            }),
+        );
+        map.insert(
+            "prov-bad".into(),
+            Arc::new(FakeProvider {
+                slug: "prov-bad",
+                can: vec![],
+                hard_err: Some(|| ProviderError::Http {
+                    status: 403,
+                    message: "Forbidden".into(),
+                }),
+            }),
+        );
+        let ex = executor(catalog, map);
+        let keys = storage.list_api_keys().await.unwrap();
+        let id = |label: &str| keys.iter().find(|k| k.label == label).unwrap().id.clone();
+        assert!(ex
+            .probe_key(&id("prov-ok"), "https://example.com/", 1000)
+            .await
+            .is_ok());
+        let err = ex
+            .probe_key(&id("prov-bad"), "https://example.com/", 1000)
+            .await
+            .unwrap_err();
+        assert_eq!(err.error_type_str(), "auth");
     }
 }
