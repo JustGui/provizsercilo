@@ -29,6 +29,8 @@ pub struct Config {
     pub auth_repeat_window_secs: u64,
     pub auth_first_cooldown_secs: u64,
     pub probe_query: String,
+    /// Page fetched to probe a key whose provider only extracts content (Staan Fetch).
+    pub probe_url: String,
     pub probe_interval_secs: u64,
     pub probe_concurrency: usize,
     pub probe_timeout_ms: u64,
@@ -123,6 +125,10 @@ impl Config {
                 .ok()
                 .filter(|q| !q.trim().is_empty())
                 .unwrap_or_else(|| "test".into()),
+            probe_url: std::env::var("PROBE_URL")
+                .ok()
+                .filter(|u| !u.trim().is_empty())
+                .unwrap_or_else(|| "https://example.com/".into()),
             probe_interval_secs: env_number("PROBE_INTERVAL_SECS", 30),
             probe_concurrency: env_number("PROBE_CONCURRENCY", 4) as usize,
             probe_timeout_ms: env_number("PROBE_TIMEOUT_MS", 5000),

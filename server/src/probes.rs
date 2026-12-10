@@ -5,10 +5,15 @@ use proviz_core::rate_limit::{ErrorType, RateLimitState};
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
-use crate::{catalog::CatalogStore, config::Config, error::AppError, executor::Executor};
+use crate::{
+    catalog::CatalogStore, config::Config, content_executor::ContentExecutor, error::AppError,
+    executor::Executor,
+};
 
 pub struct ProbeRunner {
     executor: Arc<Executor>,
+    /// Probes keys whose provider has no search adapter (extraction only).
+    content: Option<Arc<ContentExecutor>>,
     catalog: CatalogStore,
     rate_limit: RateLimitState,
     config: Arc<Config>,
@@ -31,6 +36,7 @@ impl ProbeRunner {
     ) -> Self {
         Self {
             executor,
+            content: None,
             catalog,
             rate_limit,
             permits: Arc::new(Semaphore::new(config.probe_concurrency.max(1))),
@@ -38,18 +44,24 @@ impl ProbeRunner {
         }
     }
 
+    pub fn with_content(mut self, content: Arc<ContentExecutor>) -> Self {
+        self.content = Some(content);
+        self
+    }
+
     pub async fn run(&self, id: &str, force: bool) -> Result<ProbeOutcome, AppError> {
         // Both manual and background probes respect operator-disabled providers/keys.
-        let active = self
+        let slug = self
             .catalog
             .read()
             .await
             .all_key_candidates()
-            .iter()
-            .any(|c| c.api_key.id == id);
-        if !active {
+            .into_iter()
+            .find(|c| c.api_key.id == id)
+            .map(|c| c.provider.slug);
+        let Some(slug) = slug else {
             return Err(AppError::not_found("Active key not found"));
-        }
+        };
         let _permit = Arc::clone(&self.permits)
             .try_acquire_owned()
             .map_err(|_| AppError::probe_busy())?;
@@ -84,15 +96,22 @@ impl ProbeRunner {
             generation,
             finished: false,
         };
-        let error = self
-            .executor
-            .probe_key(id, &self.config.probe_query, self.config.probe_timeout_ms)
-            .await
-            .err()
-            .map(|e| {
-                e.log_auth_billing_status();
-                e.error_type()
-            });
+        let probe = match &self.content {
+            Some(content) if !self.executor.has_adapter(&slug) => {
+                // Staan Fetch can take its full 20 s on a live page.
+                let timeout = self.config.probe_timeout_ms.max(25_000);
+                content.probe_key(id, &self.config.probe_url, timeout).await
+            }
+            _ => {
+                self.executor
+                    .probe_key(id, &self.config.probe_query, self.config.probe_timeout_ms)
+                    .await
+            }
+        };
+        let error = probe.err().map(|e| {
+            e.log_auth_billing_status();
+            e.error_type()
+        });
         self.rate_limit.finish_probe(
             id,
             generation,

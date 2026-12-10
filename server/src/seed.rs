@@ -148,6 +148,18 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
         },
     ),
     (
+        // Staan Fetch (page extraction). Its own key row, apart from the search keys
+        // (STAAN_KEY_n), so a Fetch failure never parks a search key. The secret may
+        // be the same as STAAN_KEY_1 when that key has Fetch access.
+        "staan-fetch",
+        ProviderDef {
+            name: "Staan Fetch",
+            priority: 19,
+            key_prefix: "STAAN_FETCH_KEY",
+            no_cache: false,
+        },
+    ),
+    (
         "decodo",
         ProviderDef {
             name: "Decodo Fast Search",

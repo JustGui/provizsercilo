@@ -121,6 +121,11 @@ impl Executor {
         self
     }
 
+    /// Whether this provider has a search adapter (else it only extracts content).
+    pub fn has_adapter(&self, slug: &str) -> bool {
+        self.providers.contains_key(slug)
+    }
+
     /// A single minimal provider call. It bypasses user-search logs, cache, stats,
     /// enrichment and fallback; result bodies are discarded immediately.
     pub async fn probe_key(
@@ -251,6 +256,8 @@ impl Executor {
         let catalog = self.catalog.read().await;
         let mut pool = catalog.candidates_for(params.group_slug.as_deref(), &params.tenants);
         drop(catalog);
+        // Extraction-only providers (staan-fetch) have keys but no search adapter.
+        pool.retain(|c| self.providers.contains_key(&c.provider.slug));
 
         // Enrichment requested → only keep candidates whose adapter can actually
         // deliver every requested field. Otherwise a mid-chain fallback to a
@@ -1238,6 +1245,23 @@ mod tests {
             second.provider_slug, "staan",
             "chain: {}",
             second.fallback_chain
+        );
+    }
+
+    #[tokio::test]
+    async fn an_extraction_only_key_is_never_tried_for_search() {
+        let mut ex = executor(0).await;
+        ex.catalog = catalog_with(&[
+            ("staan-fetch", "EXEC_TEST_STAAN_FETCH", 1),
+            ("exa", "EXEC_TEST_EXA", 2),
+        ])
+        .await;
+        let res = ex.search(params()).await.unwrap();
+        assert_eq!(res.provider_slug, "exa");
+        assert!(
+            !res.fallback_chain.contains("staan-fetch"),
+            "chain: {}",
+            res.fallback_chain
         );
     }
 
