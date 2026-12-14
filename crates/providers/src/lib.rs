@@ -3,6 +3,7 @@ pub mod ddg_bridge;
 pub mod decodo;
 pub mod deepseek;
 pub mod exa;
+pub mod ibou;
 pub mod mojeek;
 pub mod operators;
 pub mod parallel;
@@ -231,6 +232,12 @@ pub trait SearchProvider: Send + Sync {
 
     /// True if the provider API restricts results to `include_domains` itself. False
     /// (the free engines) → the executor writes `site:` operators into the query.
+    /// Provider credits one call consumes; the key's `cost_per_mille` is the price of
+    /// 1,000 credits. 1 for providers billed per call whatever was asked.
+    fn credits(&self, _extra_snippets: bool, _full_content: bool) -> f64 {
+        1.0
+    }
+
     fn supports_include_domains(&self) -> bool {
         false
     }
