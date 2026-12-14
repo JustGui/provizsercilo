@@ -19,6 +19,27 @@ struct ProviderDef {
     /// Env-var prefix used to find key refs (e.g. "BRAVE_KEY" → BRAVE_KEY_1, BRAVE_KEY_2…)
     key_prefix: &'static str,
     no_cache: bool,
+    keys: KeyDefaults,
+}
+
+/// What a seeded key starts with, beyond its env var.
+struct KeyDefaults {
+    /// A conventional single-key env var also accepted (e.g. `DEEPSEEK_API_KEY`).
+    single_key_env: Option<&'static str>,
+    max_queue_ms: Option<i64>,
+    rps_limit: Option<f64>,
+    cost_per_mille: Option<f64>,
+    currency: Option<&'static str>,
+}
+
+impl KeyDefaults {
+    const NONE: KeyDefaults = KeyDefaults {
+        single_key_env: None,
+        max_queue_ms: None,
+        rps_limit: None,
+        cost_per_mille: None,
+        currency: None,
+    };
 }
 
 // Priority convention: lower number = preferred (matches norm_inv scoring and group member p0/p1/…).
@@ -37,6 +58,13 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 18,
             key_prefix: "DEEPSEEK_KEY",
             no_cache: false,
+            keys: KeyDefaults {
+                single_key_env: Some("DEEPSEEK_API_KEY"),
+                max_queue_ms: Some(3000),
+                rps_limit: Some(5.0),
+                cost_per_mille: Some(0.75),
+                currency: Some("USD"),
+            },
         },
     ),
     (
@@ -46,6 +74,7 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 1,
             key_prefix: "DDG_BRIDGE",
             no_cache: true,
+            keys: KeyDefaults::NONE,
         },
     ),
     (
@@ -55,6 +84,7 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 3,
             key_prefix: "DDG_BRIDGE",
             no_cache: true,
+            keys: KeyDefaults::NONE,
         },
     ),
     (
@@ -64,6 +94,7 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 4,
             key_prefix: "DDG_BRIDGE",
             no_cache: true,
+            keys: KeyDefaults::NONE,
         },
     ),
     (
@@ -73,6 +104,7 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 6,
             key_prefix: "DDG_BRIDGE",
             no_cache: true,
+            keys: KeyDefaults::NONE,
         },
     ),
     (
@@ -82,6 +114,7 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 7,
             key_prefix: "DDG_BRIDGE",
             no_cache: true,
+            keys: KeyDefaults::NONE,
         },
     ),
     (
@@ -91,6 +124,7 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 8,
             key_prefix: "SEARXNG_INSTANCE",
             no_cache: false,
+            keys: KeyDefaults::NONE,
         },
     ),
     (
@@ -100,6 +134,7 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 9,
             key_prefix: "BRAVE_KEY",
             no_cache: false,
+            keys: KeyDefaults::NONE,
         },
     ),
     (
@@ -109,6 +144,7 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 10,
             key_prefix: "TAVILY_KEY",
             no_cache: false,
+            keys: KeyDefaults::NONE,
         },
     ),
     (
@@ -118,6 +154,7 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 11,
             key_prefix: "MOJEEK_KEY",
             no_cache: false,
+            keys: KeyDefaults::NONE,
         },
     ),
     (
@@ -127,6 +164,7 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 12,
             key_prefix: "SERPER_KEY",
             no_cache: false,
+            keys: KeyDefaults::NONE,
         },
     ),
     (
@@ -136,6 +174,7 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 13,
             key_prefix: "EXA_KEY",
             no_cache: false,
+            keys: KeyDefaults::NONE,
         },
     ),
     (
@@ -145,6 +184,9 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 14,
             key_prefix: "STAAN_KEY",
             no_cache: false,
+            // Billed in credits (a plain search 1, a "search for AI" 2); no default
+            // price: Staan's rate is per contract, set on the key by the operator.
+            keys: KeyDefaults::NONE,
         },
     ),
     (
@@ -157,6 +199,25 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 19,
             key_prefix: "STAAN_FETCH_KEY",
             no_cache: false,
+            keys: KeyDefaults::NONE,
+        },
+    ),
+    (
+        // 3 requests/s for the whole organisation; EUR 1 per 1,000 credits excl. VAT:
+        // /v1/passage (extra_snippets) 3 credits, /v1/results 2.
+        "ibou",
+        ProviderDef {
+            name: "ibou",
+            priority: 20,
+            key_prefix: "IBOU_KEY",
+            no_cache: false,
+            keys: KeyDefaults {
+                single_key_env: Some("IBOU_API_KEY"),
+                max_queue_ms: None,
+                rps_limit: Some(3.0),
+                cost_per_mille: Some(1.0),
+                currency: Some("EUR"),
+            },
         },
     ),
     (
@@ -166,6 +227,7 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 15,
             key_prefix: "DECODO_KEY",
             no_cache: false,
+            keys: KeyDefaults::NONE,
         },
     ),
     (
@@ -175,6 +237,7 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 16,
             key_prefix: "YOU_COM_KEY",
             no_cache: false,
+            keys: KeyDefaults::NONE,
         },
     ),
     (
@@ -184,6 +247,7 @@ static PROVIDERS: &[(&str, ProviderDef)] = &[
             priority: 17,
             key_prefix: "PARALLEL_KEY",
             no_cache: false,
+            keys: KeyDefaults::NONE,
         },
     ),
 ];
@@ -221,11 +285,11 @@ pub async fn seed_from_env(storage: &dyn proviz_core::storage::StorageBackend) {
             })
             .collect();
 
-        // Also accept the conventional single-key name used by DeepSeek SDKs.
-        if *slug == "deepseek" {
-            if let Ok(value) = std::env::var("DEEPSEEK_API_KEY") {
+        // Also accept the provider's conventional single-key name (DEEPSEEK_API_KEY).
+        if let Some(env_name) = def.keys.single_key_env {
+            if let Ok(value) = std::env::var(env_name) {
                 if !value.is_empty() && !key_refs.iter().any(|(_, v)| v == &value) {
-                    key_refs.push(("DEEPSEEK_API_KEY".into(), value));
+                    key_refs.push((env_name.into(), value));
                 }
             }
         }
@@ -277,14 +341,14 @@ pub async fn seed_from_env(storage: &dyn proviz_core::storage::StorageBackend) {
                 label: format!("{}-{}", slug, i + 1),
                 key_ref: key_ref.clone(),
                 is_active: true,
-                max_queue_ms: (*slug == "deepseek").then_some(3000),
-                rps_limit: (*slug == "deepseek").then_some(5.0),
+                max_queue_ms: def.keys.max_queue_ms,
+                rps_limit: def.keys.rps_limit,
                 rpm_limit: None,
                 rpd_limit: None,
                 last_used_at: None,
                 created_at: String::new(),
-                cost_per_mille: (*slug == "deepseek").then_some(0.75),
-                currency: (*slug == "deepseek").then(|| "USD".into()),
+                cost_per_mille: def.keys.cost_per_mille,
+                currency: def.keys.currency.map(Into::into),
                 tenant: None,
                 external_id: None,
             };
@@ -331,5 +395,36 @@ mod tests {
         assert_eq!(keys[0].max_queue_ms, Some(3000));
         assert_eq!(keys[0].cost_per_mille, Some(0.75));
         assert_eq!(keys[0].currency.as_deref(), Some("USD"));
+    }
+
+    #[tokio::test]
+    async fn ibou_single_key_gets_its_rate_and_price() {
+        let original = std::env::var("IBOU_API_KEY").ok();
+        std::env::set_var("IBOU_API_KEY", "ibou-seed-test-only");
+        let storage = storage_sqlite::Storage::open(std::path::Path::new(":memory:")).unwrap();
+        seed_from_env(&storage).await;
+        match original {
+            Some(value) => std::env::set_var("IBOU_API_KEY", value),
+            None => std::env::remove_var("IBOU_API_KEY"),
+        }
+        let provider = storage
+            .list_providers()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|p| p.slug == "ibou")
+            .unwrap();
+        let keys: Vec<_> = storage
+            .list_api_keys()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|k| k.provider_id == provider.id && k.key_ref == "IBOU_API_KEY")
+            .collect();
+        assert_eq!(keys.len(), 1);
+        assert_eq!(keys[0].rps_limit, Some(3.0));
+        assert_eq!(keys[0].max_queue_ms, None);
+        assert_eq!(keys[0].cost_per_mille, Some(1.0));
+        assert_eq!(keys[0].currency.as_deref(), Some("EUR"));
     }
 }

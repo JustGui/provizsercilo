@@ -71,6 +71,10 @@ pub fn build_providers(
         Arc::new(providers::staan::StaanProvider::default()),
     );
     map.insert(
+        "ibou".to_string(),
+        Arc::new(providers::ibou::IbouProvider::default()),
+    );
+    map.insert(
         "decodo".to_string(),
         Arc::new(providers::decodo::DecodoProvider::default()),
     );

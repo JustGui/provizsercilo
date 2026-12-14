@@ -442,7 +442,7 @@ impl Executor {
                         "ok"
                     };
                     chain_parts.push(format!("{provider_slug}:{outcome}"));
-                    let cost = candidate.api_key.cost_per_mille.map(|cpm| cpm / 1000.0);
+                    let cost = self.attempt_cost(&candidate, params);
                     let currency = cost.and_then(|_| candidate.api_key.currency.clone());
                     attempt_records.push(AttemptRecord {
                         provider: provider_slug.clone(),
@@ -551,9 +551,8 @@ impl Executor {
                     );
                     // Empty answers still represent accepted upstream searches.
                     let cost = (et == ErrorType::Empty)
-                        .then_some(candidate.api_key.cost_per_mille)
-                        .flatten()
-                        .map(|cpm| cpm / 1000.0);
+                        .then(|| self.attempt_cost(&candidate, params))
+                        .flatten();
                     attempt_records.push(AttemptRecord {
                         provider: candidate.provider.slug.clone(),
                         success: false,
@@ -607,6 +606,19 @@ impl Executor {
             &attempt_records,
         )
         .with_retry_after(retry_after))
+    }
+
+    /// Native charge of one accepted call: the provider's credits for what was asked,
+    /// at the key's price per 1,000 credits. None when the key has no price.
+    fn attempt_cost(&self, candidate: &Candidate, params: &SearchParams) -> Option<f64> {
+        let cpm = candidate.api_key.cost_per_mille?;
+        let credits = self
+            .providers
+            .get(&candidate.provider.slug)
+            .map_or(1.0, |p| {
+                p.credits(params.extra_snippets, params.full_content.is_some())
+            });
+        Some(cpm * credits / 1000.0)
     }
 
     async fn try_candidate(
@@ -1182,6 +1194,33 @@ mod tests {
             assert_eq!(cached["meta"]["cost"], 0.0);
             assert!(cached["meta"]["currency"].is_null());
             assert!(cached["attempts"].as_array().unwrap().is_empty());
+        }
+    }
+
+    #[tokio::test]
+    async fn attempt_cost_is_credits_times_the_price_per_thousand_credits() {
+        for (slug, plain, enriched) in [("staan", 1.0, 2.0), ("ibou", 2.0, 3.0)] {
+            let mut ex = executor(0).await;
+            ex.catalog = catalog_with(&[(slug, "CREDIT_TEST_KEY", 1)]).await;
+            let adapter: Arc<dyn SearchProvider> = if slug == "staan" {
+                Arc::new(providers::staan::StaanProvider::default())
+            } else {
+                Arc::new(providers::ibou::IbouProvider::default())
+            };
+            ex.providers.insert(slug.into(), adapter);
+            set_price(&ex, slug, 1.0, "EUR").await;
+            let candidate = ex
+                .catalog
+                .read()
+                .await
+                .all_key_candidates()
+                .into_iter()
+                .find(|c| c.provider.slug == slug)
+                .unwrap();
+            let mut p = params();
+            assert_eq!(ex.attempt_cost(&candidate, &p), Some(plain / 1000.0));
+            p.extra_snippets = true;
+            assert_eq!(ex.attempt_cost(&candidate, &p), Some(enriched / 1000.0));
         }
     }
 
