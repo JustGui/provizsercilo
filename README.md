@@ -12,7 +12,7 @@ Self-hosted Rust HTTP service that acts as a smart search-engine router. Callers
 - **In-memory cache** - configurable TTL via `CACHE_TTL_SECS`
 - **Key rotation** - multiple API keys per provider, round-robin with cooldown awareness
 - **Admin API** - manage providers and keys at runtime; reload catalog without restart
-- **Cost tracking** - per-key CPM (cost per 1000 requests) + currency; query aggregate spend by provider/currency
+- **Cost tracking** - per-key CPM (cost per 1000 credits; one credit per request unless the provider bills by call type) + currency; query aggregate spend by provider/currency
 - **Content enrichment** - `extra_snippets` / `full_content` on `staan`/`tavily` fetch and rerank page content in the same call, no separate scrape step
 
 ## Providers
@@ -24,7 +24,8 @@ Self-hosted Rust HTTP service that acts as a smart search-engine router. Callers
 | `mojeek` | API key | |
 | `serper` | API key | |
 | `exa` | API key | |
-| `staan` | API key | Supports `full_content` + `extra_snippets` enrichment |
+| `staan` | API key | Supports `full_content` + `extra_snippets` enrichment. Billed in credits: plain search 1, "search for AI" (enrichment asked) 2; the price per 1k credits is per contract, set on the key (`cost_per_mille`) |
+| `ibou` | API key | French index. `IBOU_KEY_n` or `IBOU_API_KEY`, 3 req/s per organisation. `extra_snippets` = Ibou's best passage per page (`/v1/passage`, 3 credits), otherwise `/v1/results` (2 credits), EUR 1/1k credits; empty answers are billed. No `full_content`, no scraping endpoint |
 | `staan-fetch` | API key | `/contents` only (Staan Fetch, EUR 0.50/1k pages returned, PDF/DOCX, no JavaScript). `STAAN_FETCH_KEY_1`: a key with Fetch access (may be the same secret as `STAAN_KEY_1`), never a search candidate. Spaced to `STAAN_FETCH_QPS` (default 2); parked keys are probed by fetching `PROBE_URL` |
 | `decodo` | API key | Basic-auth token |
 | `you-com` | API key | Supports `full_content` enrichment; also in the `/contents` extractor pool |
@@ -348,7 +349,7 @@ curl -X PATCH localhost:8090/admin/keys/<id> \
   -d '{"cost_per_mille": 4.0, "currency": "USD"}'
 ```
 
-`cost_per_mille` = cost per 1000 requests, in `currency` (ISO 4217, e.g. `"USD"`, `"EUR"`). Every successful search snapshots `cost = cost_per_mille / 1000` onto its `search_log` row at request time, so later CPM edits never retroactively change historical totals. Cache hits cost nothing (no upstream call made).
+`cost_per_mille` = cost per 1000 credits, in `currency` (ISO 4217, e.g. `"USD"`, `"EUR"`). A call consumes the credits its adapter reports for what was asked (`SearchProvider::credits`: 1 for most providers; Staan 1 or 2, Ibou 2 or 3). Every successful or billed-empty search snapshots `cost = cost_per_mille × credits / 1000` onto its `search_log` row at request time, so later CPM edits never retroactively change historical totals. Cache hits cost nothing (no upstream call made).
 
 `POST /search` returns the same snapshot as `meta.cost` and `meta.currency` for
 the winning call, for every provider with configured key pricing. For a seeded
