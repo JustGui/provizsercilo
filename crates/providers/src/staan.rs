@@ -105,6 +105,15 @@ impl SearchProvider for StaanProvider {
         true
     }
 
+    /// "Search for AI" (enrichment asked) costs 2 credits, a plain web search 1.
+    fn credits(&self, extra_snippets: bool, full_content: bool) -> f64 {
+        if extra_snippets || full_content {
+            2.0
+        } else {
+            1.0
+        }
+    }
+
     fn supports_full_content(&self) -> bool {
         true
     }
