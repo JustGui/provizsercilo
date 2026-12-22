@@ -1,5 +1,5 @@
 REGISTRY  := justgu1
-VERSION   := v0.4.0
+VERSION   := v0.5.8
 
 SERVER_IMAGE  := $(REGISTRY)/proviz-sercilo
 BRIDGE_IMAGE  := $(REGISTRY)/ddg-bridge
