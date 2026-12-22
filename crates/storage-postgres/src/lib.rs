@@ -36,6 +36,7 @@ const SCHEMA_STATEMENTS: &[&str] = &[
         cost_per_mille DOUBLE PRECISION, \
         currency TEXT\
     )",
+    "ALTER TABLE ps_providers ADD COLUMN IF NOT EXISTS rate_limit_cooldown_secs BIGINT",
     "ALTER TABLE ps_api_keys ADD COLUMN IF NOT EXISTS cost_per_mille DOUBLE PRECISION",
     "ALTER TABLE ps_api_keys ADD COLUMN IF NOT EXISTS currency TEXT",
     "ALTER TABLE ps_api_keys ADD COLUMN IF NOT EXISTS max_queue_ms BIGINT",
@@ -118,6 +119,7 @@ fn read_provider(row: &PgRow) -> Result<Provider, StorageError> {
         coverage_scores,
         notes: row.try_get("notes").map_err(row_err)?,
         no_cache: row.try_get("no_cache").map_err(row_err)?,
+        rate_limit_cooldown_secs: row.try_get("rate_limit_cooldown_secs").map_err(row_err)?,
         created_at: row.try_get("created_at").map_err(row_err)?,
     })
 }
@@ -166,7 +168,7 @@ impl StorageBackend for PgStorage {
     async fn list_providers(&self) -> Result<Vec<Provider>, StorageError> {
         let rows = sqlx::query(
             "SELECT id, slug, name, base_url, is_active, priority, avg_latency_ms,
-                    coverage_scores, notes, no_cache, created_at
+                    coverage_scores, notes, no_cache, rate_limit_cooldown_secs, created_at
              FROM ps_providers ORDER BY priority ASC",
         )
         .fetch_all(&self.pool)
@@ -178,7 +180,7 @@ impl StorageBackend for PgStorage {
     async fn get_provider_by_slug(&self, slug: &str) -> Result<Provider, StorageError> {
         let row = sqlx::query(
             "SELECT id, slug, name, base_url, is_active, priority, avg_latency_ms,
-                    coverage_scores, notes, no_cache, created_at
+                    coverage_scores, notes, no_cache, rate_limit_cooldown_secs, created_at
              FROM ps_providers WHERE slug = $1",
         )
         .bind(slug)
@@ -193,8 +195,8 @@ impl StorageBackend for PgStorage {
         let cs_json = serde_json::to_string(&p.coverage_scores).map_err(json_err)?;
         sqlx::query(
             "INSERT INTO ps_providers (id, slug, name, base_url, is_active, priority,
-             avg_latency_ms, coverage_scores, notes, no_cache)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+             avg_latency_ms, coverage_scores, notes, no_cache, rate_limit_cooldown_secs)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
         )
         .bind(&p.id)
         .bind(&p.slug)
@@ -206,6 +208,7 @@ impl StorageBackend for PgStorage {
         .bind(&cs_json)
         .bind(&p.notes)
         .bind(p.no_cache)
+        .bind(p.rate_limit_cooldown_secs)
         .execute(&self.pool)
         .await
         .map_err(pg_err)?;
@@ -252,6 +255,24 @@ impl StorageBackend for PgStorage {
                 .execute(&self.pool)
                 .await
                 .map_err(pg_err)?;
+        }
+        Ok(())
+    }
+
+    async fn set_provider_rate_limit_cooldown(
+        &self,
+        slug: &str,
+        seconds: Option<i64>,
+    ) -> Result<(), StorageError> {
+        let r =
+            sqlx::query("UPDATE ps_providers SET rate_limit_cooldown_secs = $1 WHERE slug = $2")
+                .bind(seconds)
+                .bind(slug)
+                .execute(&self.pool)
+                .await
+                .map_err(pg_err)?;
+        if r.rows_affected() == 0 {
+            return Err(StorageError::NotFound(slug.to_string()));
         }
         Ok(())
     }
@@ -754,6 +775,55 @@ fn format_cutoff(window_secs: i64) -> String {
 #[cfg(test)]
 mod queue_tests {
     use super::*;
+
+    /// Run only against a disposable local database: this seeds a schema without the column.
+    #[tokio::test]
+    #[ignore = "requires PROVIZ_TEST_POSTGRES_URL pointing to a disposable database"]
+    async fn provider_rate_limit_cooldown_migrates_and_round_trips() {
+        let url = std::env::var("PROVIZ_TEST_POSTGRES_URL").unwrap();
+        let pool = PgPool::connect(&url).await.unwrap();
+        for statement in SCHEMA_STATEMENTS
+            .iter()
+            .filter(|s| !s.contains("rate_limit_cooldown_secs"))
+        {
+            sqlx::query(statement).execute(&pool).await.unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO ps_providers (id, slug, name) VALUES ('pc', 'staan-fetch', 'test')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        pool.close().await;
+        let storage = PgStorage::connect(&url).await.unwrap();
+        let cooldown = || async {
+            storage
+                .get_provider_by_slug("staan-fetch")
+                .await
+                .unwrap()
+                .rate_limit_cooldown_secs
+        };
+        assert_eq!(cooldown().await, None);
+        storage
+            .set_provider_rate_limit_cooldown("staan-fetch", Some(5))
+            .await
+            .unwrap();
+        assert_eq!(cooldown().await, Some(5));
+        let listed = storage.list_providers().await.unwrap();
+        let p = listed.iter().find(|p| p.slug == "staan-fetch").unwrap();
+        assert_eq!(p.rate_limit_cooldown(), Some(5));
+        storage
+            .set_provider_rate_limit_cooldown("staan-fetch", None)
+            .await
+            .unwrap();
+        assert_eq!(cooldown().await, None);
+        assert!(matches!(
+            storage
+                .set_provider_rate_limit_cooldown("nope", Some(5))
+                .await,
+            Err(StorageError::NotFound(_))
+        ));
+    }
 
     /// Run only against a disposable local database: this seeds a pre-queue schema.
     #[tokio::test]

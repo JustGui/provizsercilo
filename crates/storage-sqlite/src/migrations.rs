@@ -83,6 +83,7 @@ CREATE INDEX IF NOT EXISTS idx_search_log_requested ON search_log(requested_at);
 // ALTER TABLE ADD COLUMN for databases created before these columns existed.
 // CREATE TABLE IF NOT EXISTS in SCHEMA_V1 only handles fresh databases.
 const ALTER_STATEMENTS: &[&str] = &[
+    "ALTER TABLE providers ADD COLUMN rate_limit_cooldown_secs INTEGER",
     "ALTER TABLE api_keys ADD COLUMN cost_per_mille REAL",
     "ALTER TABLE api_keys ADD COLUMN currency TEXT",
     "ALTER TABLE api_keys ADD COLUMN max_queue_ms BIGINT",

@@ -527,7 +527,11 @@ impl Executor {
                     );
                     chain_parts.push(format!("{}:{}", candidate.provider.slug, error_type));
                     let et = e.error_type();
-                    if self.rate_limit.report_error(&candidate.api_key.id, et) {
+                    if self.rate_limit.report_error_with_cooldown(
+                        &candidate.api_key.id,
+                        et,
+                        candidate.provider.rate_limit_cooldown(),
+                    ) {
                         warn!(
                             provider = candidate.provider.slug,
                             key_id = candidate.api_key.id,
@@ -869,6 +873,7 @@ mod tests {
                     notes: None,
                     created_at: String::new(),
                     no_cache: false,
+                    rate_limit_cooldown_secs: None,
                 })
                 .await
                 .unwrap();

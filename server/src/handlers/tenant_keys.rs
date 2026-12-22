@@ -381,6 +381,7 @@ mod tests {
                 notes: None,
                 created_at: String::new(),
                 no_cache: false,
+                rate_limit_cooldown_secs: None,
             })
             .await
             .unwrap();

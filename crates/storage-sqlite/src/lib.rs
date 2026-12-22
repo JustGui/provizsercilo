@@ -94,6 +94,38 @@ impl Storage {
     }
 }
 
+const PROVIDER_SELECT: &str =
+    "SELECT id, slug, name, base_url, is_active, priority, avg_latency_ms,
+        coverage_scores, notes, no_cache, created_at, rate_limit_cooldown_secs FROM providers";
+
+/// One `PROVIDER_SELECT` row; the outer error is SQLite's, the inner one the
+/// coverage-scores JSON.
+fn read_provider_row(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<Result<Provider, serde_json::Error>> {
+    let cs_json: String = row.get(7)?;
+    let provider = |coverage_scores| -> rusqlite::Result<Provider> {
+        Ok(Provider {
+            id: row.get(0)?,
+            slug: row.get(1)?,
+            name: row.get(2)?,
+            base_url: row.get(3)?,
+            is_active: row.get(4)?,
+            priority: row.get(5)?,
+            avg_latency_ms: row.get(6)?,
+            coverage_scores,
+            notes: row.get(8)?,
+            no_cache: row.get(9)?,
+            created_at: row.get(10)?,
+            rate_limit_cooldown_secs: row.get(11)?,
+        })
+    };
+    match serde_json::from_str(&cs_json) {
+        Ok(cs) => provider(cs).map(Ok),
+        Err(e) => Ok(Err(e)),
+    }
+}
+
 fn read_key(row: &rusqlite::Row<'_>) -> rusqlite::Result<ApiKey> {
     Ok(ApiKey {
         id: row.get(0)?,
@@ -122,72 +154,9 @@ impl StorageBackend for Storage {
 
     async fn list_providers(&self) -> Result<Vec<Provider>, StorageError> {
         self.with_conn(|conn| {
-            type Row = (
-                String,
-                String,
-                String,
-                Option<String>,
-                bool,
-                i64,
-                Option<i64>,
-                String,
-                Option<String>,
-                bool,
-                String,
-            );
-            let mut stmt = conn.prepare(
-                "SELECT id, slug, name, base_url, is_active, priority, avg_latency_ms,
-                        coverage_scores, notes, no_cache, created_at
-                 FROM providers ORDER BY priority ASC",
-            )?;
-            let mapped = stmt.query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                    row.get::<_, bool>(4)?,
-                    row.get::<_, i64>(5)?,
-                    row.get::<_, Option<i64>>(6)?,
-                    row.get::<_, String>(7)?,
-                    row.get::<_, Option<String>>(8)?,
-                    row.get::<_, bool>(9)?,
-                    row.get::<_, String>(10)?,
-                ))
-            })?;
-            let raw: Vec<Row> = mapped.collect::<rusqlite::Result<_>>()?;
-            raw.into_iter()
-                .map(
-                    |(
-                        id,
-                        slug,
-                        name,
-                        base_url,
-                        is_active,
-                        priority,
-                        avg_latency_ms,
-                        cs_json,
-                        notes,
-                        no_cache,
-                        created_at,
-                    )| {
-                        let coverage_scores: HashMap<String, f64> = serde_json::from_str(&cs_json)?;
-                        Ok(Provider {
-                            id,
-                            slug,
-                            name,
-                            base_url,
-                            is_active,
-                            priority,
-                            avg_latency_ms,
-                            coverage_scores,
-                            notes,
-                            no_cache,
-                            created_at,
-                        })
-                    },
-                )
-                .collect()
+            let mut stmt = conn.prepare(&format!("{PROVIDER_SELECT} ORDER BY priority ASC"))?;
+            let rows = stmt.query_map([], read_provider_row)?;
+            rows.map(|r| Ok(r??)).collect()
         })
         .await
     }
@@ -195,56 +164,14 @@ impl StorageBackend for Storage {
     async fn get_provider_by_slug(&self, slug: &str) -> Result<Provider, StorageError> {
         let slug = slug.to_string();
         self.with_conn(move |conn| {
-            let row = conn
+            let provider = conn
                 .query_row(
-                    "SELECT id, slug, name, base_url, is_active, priority, avg_latency_ms,
-                        coverage_scores, notes, no_cache, created_at
-                 FROM providers WHERE slug = ?1",
+                    &format!("{PROVIDER_SELECT} WHERE slug = ?1"),
                     params![slug],
-                    |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, String>(1)?,
-                            row.get::<_, String>(2)?,
-                            row.get::<_, Option<String>>(3)?,
-                            row.get::<_, bool>(4)?,
-                            row.get::<_, i64>(5)?,
-                            row.get::<_, Option<i64>>(6)?,
-                            row.get::<_, String>(7)?,
-                            row.get::<_, Option<String>>(8)?,
-                            row.get::<_, bool>(9)?,
-                            row.get::<_, String>(10)?,
-                        ))
-                    },
+                    read_provider_row,
                 )
                 .map_err(|_| InternalError::NotFound(slug.clone()))?;
-            let (
-                id,
-                slug_out,
-                name,
-                base_url,
-                is_active,
-                priority,
-                avg_latency_ms,
-                cs_json,
-                notes,
-                no_cache,
-                created_at,
-            ) = row;
-            let coverage_scores: HashMap<String, f64> = serde_json::from_str(&cs_json)?;
-            Ok(Provider {
-                id,
-                slug: slug_out,
-                name,
-                base_url,
-                is_active,
-                priority,
-                avg_latency_ms,
-                coverage_scores,
-                notes,
-                no_cache,
-                created_at,
-            })
+            Ok(provider?)
         })
         .await
     }
@@ -254,8 +181,8 @@ impl StorageBackend for Storage {
             let cs_json = serde_json::to_string(&p.coverage_scores)?;
             conn.execute(
                 "INSERT INTO providers (id, slug, name, base_url, is_active, priority,
-                 avg_latency_ms, coverage_scores, notes, no_cache)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                 avg_latency_ms, coverage_scores, notes, no_cache, rate_limit_cooldown_secs)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     p.id,
                     p.slug,
@@ -266,7 +193,8 @@ impl StorageBackend for Storage {
                     p.avg_latency_ms,
                     cs_json,
                     p.notes,
-                    p.no_cache
+                    p.no_cache,
+                    p.rate_limit_cooldown_secs
                 ],
             )?;
             Ok(p)
@@ -308,6 +236,25 @@ impl StorageBackend for Storage {
                     "UPDATE providers SET notes = ?1 WHERE slug = ?2",
                     params![n, slug],
                 )?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    async fn set_provider_rate_limit_cooldown(
+        &self,
+        slug: &str,
+        seconds: Option<i64>,
+    ) -> Result<(), StorageError> {
+        let slug = slug.to_string();
+        self.with_conn(move |conn| {
+            let n = conn.execute(
+                "UPDATE providers SET rate_limit_cooldown_secs = ?1 WHERE slug = ?2",
+                params![seconds, slug],
+            )?;
+            if n == 0 {
+                return Err(InternalError::NotFound(slug));
             }
             Ok(())
         })

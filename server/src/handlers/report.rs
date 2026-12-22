@@ -44,7 +44,14 @@ pub async fn handle_report(
                 _ => Some(ErrorType::Error),
             };
             if let Some(et) = error_type {
-                state.rate_limit.report_error(&req.api_key_id, et);
+                let cooldown = state
+                    .catalog
+                    .read()
+                    .await
+                    .rate_limit_cooldown_of(&req.api_key_id);
+                state
+                    .rate_limit
+                    .report_error_with_cooldown(&req.api_key_id, et, cooldown);
                 let _ = state
                     .storage
                     .record_rate_event(&req.api_key_id, et.as_str())

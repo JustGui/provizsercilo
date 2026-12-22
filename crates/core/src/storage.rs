@@ -29,6 +29,12 @@ pub trait StorageBackend: Send + Sync {
         coverage_scores: Option<HashMap<String, f64>>,
         notes: Option<Option<String>>,
     ) -> Result<(), StorageError>;
+    /// `None` puts the provider back on the default block (60 s).
+    async fn set_provider_rate_limit_cooldown(
+        &self,
+        slug: &str,
+        seconds: Option<i64>,
+    ) -> Result<(), StorageError>;
     async fn update_avg_latency(
         &self,
         provider_id: &str,

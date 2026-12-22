@@ -76,12 +76,15 @@ pub struct CreateProviderRequest {
     pub priority: Option<i64>,
     pub coverage_scores: Option<HashMap<String, f64>>,
     pub notes: Option<String>,
+    /// Seconds a key stays blocked after a "too many requests" answer (default 60).
+    pub rate_limit_cooldown_secs: Option<i64>,
 }
 
 pub async fn handle_create_provider(
     State(state): State<AppState>,
     Json(req): Json<CreateProviderRequest>,
 ) -> Result<Json<Provider>, AppError> {
+    check_cooldown(req.rate_limit_cooldown_secs)?;
     let provider = Provider {
         id: Uuid::new_v4().to_string(),
         slug: req.slug,
@@ -93,6 +96,7 @@ pub async fn handle_create_provider(
         coverage_scores: req.coverage_scores.unwrap_or_default(),
         notes: req.notes,
         no_cache: false,
+        rate_limit_cooldown_secs: req.rate_limit_cooldown_secs,
         created_at: String::new(),
     };
     let created = state.storage.create_provider(provider).await?;
@@ -106,6 +110,28 @@ pub struct UpdateProviderRequest {
     pub is_active: Option<bool>,
     pub coverage_scores: Option<HashMap<String, f64>>,
     pub notes: Option<Option<String>>,
+    /// A number of seconds, or `null` to go back to the default 60 s.
+    #[serde(default, deserialize_with = "explicit_null")]
+    pub rate_limit_cooldown_secs: Option<Option<i64>>,
+}
+
+/// Tells an absent field (`None`) from an explicit `null` (`Some(None)`).
+fn explicit_null<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<i64>>, D::Error> {
+    Option::<i64>::deserialize(d).map(Some)
+}
+
+/// Longest block a provider may set: one day.
+const MAX_RATE_LIMIT_COOLDOWN_SECS: i64 = 86_400;
+
+fn check_cooldown(seconds: Option<i64>) -> Result<(), AppError> {
+    match seconds {
+        Some(s) if !(0..=MAX_RATE_LIMIT_COOLDOWN_SECS).contains(&s) => {
+            Err(AppError::bad_request(format!(
+                "rate_limit_cooldown_secs must be between 0 and {MAX_RATE_LIMIT_COOLDOWN_SECS}"
+            )))
+        }
+        _ => Ok(()),
+    }
 }
 
 pub async fn handle_update_provider(
@@ -113,6 +139,9 @@ pub async fn handle_update_provider(
     Path(slug): Path<String>,
     Json(req): Json<UpdateProviderRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    if let Some(seconds) = req.rate_limit_cooldown_secs {
+        check_cooldown(seconds)?;
+    }
     state
         .storage
         .update_provider_fields(
@@ -123,6 +152,12 @@ pub async fn handle_update_provider(
             req.notes,
         )
         .await?;
+    if let Some(seconds) = req.rate_limit_cooldown_secs {
+        state
+            .storage
+            .set_provider_rate_limit_cooldown(&slug, seconds)
+            .await?;
+    }
     state.catalog.reload().await?;
     Ok(Json(serde_json::json!({"ok": true})))
 }
@@ -464,4 +499,30 @@ pub async fn handle_probe_key(
     Path(id): Path<String>,
 ) -> Result<Json<crate::probes::ProbeOutcome>, AppError> {
     state.probes.run(&id, true).await.map(Json)
+}
+
+#[cfg(test)]
+mod rate_limit_cooldown_tests {
+    use super::*;
+
+    fn parse(body: &str) -> Option<Option<i64>> {
+        serde_json::from_str::<UpdateProviderRequest>(body)
+            .unwrap()
+            .rate_limit_cooldown_secs
+    }
+
+    #[test]
+    fn update_tells_absent_from_null() {
+        assert_eq!(parse("{}"), None);
+        assert_eq!(parse(r#"{"rate_limit_cooldown_secs": null}"#), Some(None));
+        assert_eq!(parse(r#"{"rate_limit_cooldown_secs": 5}"#), Some(Some(5)));
+    }
+
+    #[test]
+    fn cooldown_must_be_within_a_day() {
+        assert!(check_cooldown(Some(0)).is_ok());
+        assert!(check_cooldown(None).is_ok());
+        assert!(check_cooldown(Some(-1)).is_err());
+        assert!(check_cooldown(Some(86_401)).is_err());
+    }
 }

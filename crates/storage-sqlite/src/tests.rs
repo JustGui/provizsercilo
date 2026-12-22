@@ -22,6 +22,7 @@ fn make_provider(slug: &str) -> Provider {
         coverage_scores: HashMap::new(),
         notes: None,
         no_cache: false,
+        rate_limit_cooldown_secs: None,
         created_at: String::new(),
     }
 }
@@ -63,6 +64,39 @@ async fn test_get_provider_by_slug() {
     storage.create_provider(p.clone()).await.unwrap();
     let found = storage.get_provider_by_slug("tavily").await.unwrap();
     assert_eq!(found.id, p.id);
+}
+
+#[tokio::test]
+async fn test_provider_rate_limit_cooldown_set_and_cleared() {
+    let storage = make_storage();
+    storage
+        .create_provider(make_provider("staan"))
+        .await
+        .unwrap();
+    let p = storage.get_provider_by_slug("staan").await.unwrap();
+    assert_eq!(p.rate_limit_cooldown_secs, None);
+    storage
+        .set_provider_rate_limit_cooldown("staan", Some(5))
+        .await
+        .unwrap();
+    let p = storage.get_provider_by_slug("staan").await.unwrap();
+    assert_eq!(p.rate_limit_cooldown_secs, Some(5));
+    assert_eq!(
+        storage.list_providers().await.unwrap()[0].rate_limit_cooldown(),
+        Some(5)
+    );
+    storage
+        .set_provider_rate_limit_cooldown("staan", None)
+        .await
+        .unwrap();
+    let p = storage.get_provider_by_slug("staan").await.unwrap();
+    assert_eq!(p.rate_limit_cooldown_secs, None);
+    assert!(matches!(
+        storage
+            .set_provider_rate_limit_cooldown("nope", Some(5))
+            .await,
+        Err(proviz_core::storage::StorageError::NotFound(_))
+    ));
 }
 
 #[tokio::test]

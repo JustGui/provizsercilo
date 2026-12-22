@@ -309,7 +309,11 @@ impl ContentExecutor {
                 let et = e.error_type_str();
                 chain_parts.push(format!("{slug}:{et}"));
                 let etype = e.error_type();
-                if self.rate_limit.report_error(&candidate.api_key.id, etype) {
+                if self.rate_limit.report_error_with_cooldown(
+                    &candidate.api_key.id,
+                    etype,
+                    candidate.provider.rate_limit_cooldown(),
+                ) {
                     warn!(
                         key_id = candidate.api_key.id,
                         error_type = et,
@@ -482,6 +486,7 @@ mod tests {
                     notes: None,
                     created_at: String::new(),
                     no_cache: false,
+                    rate_limit_cooldown_secs: None,
                 })
                 .await
                 .unwrap();
