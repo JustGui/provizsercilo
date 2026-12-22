@@ -776,6 +776,55 @@ fn format_cutoff(window_secs: i64) -> String {
 mod queue_tests {
     use super::*;
 
+    /// Run only against a disposable local database: this seeds a schema without the column.
+    #[tokio::test]
+    #[ignore = "requires PROVIZ_TEST_POSTGRES_URL pointing to a disposable database"]
+    async fn provider_rate_limit_cooldown_migrates_and_round_trips() {
+        let url = std::env::var("PROVIZ_TEST_POSTGRES_URL").unwrap();
+        let pool = PgPool::connect(&url).await.unwrap();
+        for statement in SCHEMA_STATEMENTS
+            .iter()
+            .filter(|s| !s.contains("rate_limit_cooldown_secs"))
+        {
+            sqlx::query(statement).execute(&pool).await.unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO ps_providers (id, slug, name) VALUES ('pc', 'staan-fetch', 'test')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        pool.close().await;
+        let storage = PgStorage::connect(&url).await.unwrap();
+        let cooldown = || async {
+            storage
+                .get_provider_by_slug("staan-fetch")
+                .await
+                .unwrap()
+                .rate_limit_cooldown_secs
+        };
+        assert_eq!(cooldown().await, None);
+        storage
+            .set_provider_rate_limit_cooldown("staan-fetch", Some(5))
+            .await
+            .unwrap();
+        assert_eq!(cooldown().await, Some(5));
+        let listed = storage.list_providers().await.unwrap();
+        let p = listed.iter().find(|p| p.slug == "staan-fetch").unwrap();
+        assert_eq!(p.rate_limit_cooldown(), Some(5));
+        storage
+            .set_provider_rate_limit_cooldown("staan-fetch", None)
+            .await
+            .unwrap();
+        assert_eq!(cooldown().await, None);
+        assert!(matches!(
+            storage
+                .set_provider_rate_limit_cooldown("nope", Some(5))
+                .await,
+            Err(StorageError::NotFound(_))
+        ));
+    }
+
     /// Run only against a disposable local database: this seeds a pre-queue schema.
     #[tokio::test]
     #[ignore = "requires PROVIZ_TEST_POSTGRES_URL pointing to a disposable database"]
