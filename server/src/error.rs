@@ -27,6 +27,17 @@ impl AppError {
         }
     }
 
+    pub fn bad_request(msg: impl Into<String>) -> Self {
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            message: msg.into(),
+            code: "bad_request".to_string(),
+            fallback_chain: None,
+            attempts: None,
+            retry_after_secs: None,
+        }
+    }
+
     pub fn unauthorized() -> Self {
         Self {
             status: StatusCode::UNAUTHORIZED,

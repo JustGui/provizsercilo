@@ -83,6 +83,16 @@ Brings up ProvizSercilo, SearXNG, and the DDG bridge together.
 
 Per-key limits (`rps_limit`, `rpm_limit`, `rpd_limit` on an API key) are enforced: a key whose configured budget is used up is skipped (`budget_exhausted` in the fallback chain) instead of being sent a request the provider would answer with a 429. `rpd_limit` is therefore a hard daily cap - useful on an expensive last-resort provider. Budgets are counted in memory, so a restart starts them over.
 
+When a provider answers "too many requests" (HTTP 429), the key that got it is blocked for 60 s (`rpm_cooldown` in the fallback chain). A provider can set its own block with `rate_limit_cooldown_secs` (0 to 86400; `0` never blocks the key, `null` goes back to 60 s), for example a short one for a provider whose limit is per second:
+
+```bash
+curl -X PATCH http://localhost:8090/admin/providers/staan-fetch \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"rate_limit_cooldown_secs": 5}'
+```
+
+Other refusals (daily limit, auth, billing, timeouts) keep their own blocks.
+
 ### Storage backends
 
 ProvizSercilo supports two storage backends with the same schema and behaviour:
@@ -250,6 +260,7 @@ All admin endpoints require `Authorization: Bearer <ADMIN_TOKEN>`.
 |--------|------|-------------|
 | `GET` | `/admin/providers` | List providers |
 | `POST` | `/admin/providers` | Create provider |
+| `PATCH` | `/admin/providers/:slug` | Update a provider (priority, active state, coverage, notes, `rate_limit_cooldown_secs`) |
 | `GET` | `/admin/providers/:slug/keys` | List key refs for a provider |
 | `POST` | `/admin/providers/:slug/keys` | Add a key ref |
 | `DELETE` | `/admin/providers/:slug/keys/:id` | Remove a key |

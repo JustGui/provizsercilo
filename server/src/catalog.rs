@@ -72,6 +72,15 @@ impl Catalog {
         out
     }
 
+    /// The block after a "too many requests" answer set on the provider of `key_id`.
+    pub fn rate_limit_cooldown_of(&self, key_id: &str) -> Option<u64> {
+        let key = self.api_keys.iter().find(|k| k.id == key_id)?;
+        self.providers
+            .iter()
+            .find(|p| p.id == key.provider_id)?
+            .rate_limit_cooldown()
+    }
+
     /// Every active key, shared and tenant, for key-level operations (probing a
     /// parked key back to health) - never for choosing which key serves a search.
     pub fn all_key_candidates(&self) -> Vec<Candidate> {
@@ -182,6 +191,7 @@ mod tenant_tests {
             notes: None,
             created_at: String::new(),
             no_cache: false,
+            rate_limit_cooldown_secs: None,
         }
     }
 

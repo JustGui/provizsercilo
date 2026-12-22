@@ -316,6 +316,7 @@ pub async fn seed_from_env(storage: &dyn proviz_core::storage::StorageBackend) {
                 coverage_scores: HashMap::new(),
                 notes: None,
                 no_cache: def.no_cache,
+                rate_limit_cooldown_secs: None,
                 created_at: String::new(),
             };
             match storage.create_provider(p).await {

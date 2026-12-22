@@ -23,6 +23,7 @@ fn make_provider(slug: &str, priority: i64, active: bool) -> Provider {
         coverage_scores: HashMap::new(),
         notes: None,
         no_cache: false,
+        rate_limit_cooldown_secs: None,
         created_at: String::new(),
     }
 }

@@ -15,6 +15,19 @@ pub struct Provider {
     pub created_at: String,
     #[serde(default)]
     pub no_cache: bool,
+    /// Seconds a key of this provider stays blocked after the provider answers
+    /// "too many requests" (HTTP 429). `None` keeps the default of 60 s.
+    #[serde(default)]
+    pub rate_limit_cooldown_secs: Option<i64>,
+}
+
+impl Provider {
+    /// The block after a "too many requests" answer, when set on the provider.
+    pub fn rate_limit_cooldown(&self) -> Option<u64> {
+        self.rate_limit_cooldown_secs
+            .filter(|s| *s >= 0)
+            .map(|s| s as u64)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

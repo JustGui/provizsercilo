@@ -201,6 +201,17 @@ impl RateLimitState {
     }
 
     pub fn report_error(&self, api_key_id: &str, error_type: ErrorType) -> bool {
+        self.report_error_with_cooldown(api_key_id, error_type, None)
+    }
+
+    /// `rate_limit_cooldown`: the provider's own block after a "too many requests"
+    /// answer (`Provider::rate_limit_cooldown`), in place of the default 60 s.
+    pub fn report_error_with_cooldown(
+        &self,
+        api_key_id: &str,
+        error_type: ErrorType,
+        rate_limit_cooldown: Option<u64>,
+    ) -> bool {
         if matches!(error_type, ErrorType::Empty | ErrorType::Request) {
             // An empty answer is healthy, and ends any run of failures. An invalid
             // request says nothing about key health and leaves the count alone.
@@ -241,6 +252,8 @@ impl RateLimitState {
         } else if error_type == ErrorType::Auth {
             entry.auth_episode = true;
             self.auth_cooldown_secs(api_key_id)
+        } else if error_type == ErrorType::Rpm {
+            rate_limit_cooldown.unwrap_or_else(|| error_type.cooldown_secs())
         } else {
             error_type.cooldown_secs()
         };
@@ -600,6 +613,29 @@ mod cooldown_tests {
     fn assert_delay(state: &RateLimitState, seconds: u64) {
         assert!(((seconds * 1000 - 1000)..=seconds * 1000)
             .contains(&state.cooldown_remaining_ms("key")));
+    }
+
+    #[test]
+    fn provider_cooldown_replaces_the_default_rate_limit_block_only() {
+        let state = RateLimitState::default();
+        assert!(state.report_error_with_cooldown("key", ErrorType::Rpm, Some(5)));
+        assert_delay(&state, 5);
+
+        let state = RateLimitState::default();
+        state.report_error_with_cooldown("key", ErrorType::Rpm, None);
+        assert_delay(&state, 60);
+
+        // Other failures keep their own block.
+        let state = RateLimitState::default();
+        state.report_error_with_cooldown("key", ErrorType::Rpd, Some(5));
+        assert_delay(&state, 3600);
+    }
+
+    #[test]
+    fn zero_provider_cooldown_does_not_block_the_key() {
+        let state = RateLimitState::default();
+        state.report_error_with_cooldown("key", ErrorType::Rpm, Some(0));
+        assert!(!state.is_limited("key"));
     }
 
     #[test]
